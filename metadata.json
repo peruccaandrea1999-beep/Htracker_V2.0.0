@@ -1,0 +1,6 @@
+{
+  "name": "hTracker",
+  "description": "Gestione professionale delle ore lavorative, straordinari, trasferte, ferie e pagamenti con sincronizzazione cloud Firebase e supporto PWA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

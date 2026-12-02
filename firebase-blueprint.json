@@ -1,0 +1,230 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile, work hour rules, overtime/travel rates, and monthly financial targets.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner."
+        },
+        "nome_utente": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Display nickname shown in dashboard greeting."
+        },
+        "full_nome": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "User first name for reports and avatar initials."
+        },
+        "cognome_utente": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "User last name for reports and avatar initials."
+        },
+        "email_report": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Private email address used for report export preferences."
+        },
+        "ore_ordinarie": {
+          "type": "number",
+          "description": "Standard ordinary working hours per weekday (0-24)."
+        },
+        "ore_ordinarie_sabato": {
+          "type": "number",
+          "description": "Standard ordinary working hours on Saturdays (0-24)."
+        },
+        "tariffa_straordinario": {
+          "type": "number",
+          "description": "Hourly overtime rate in EUR."
+        },
+        "trasferta_italia": {
+          "type": "number",
+          "description": "Daily net allowance for Italy business travel in EUR."
+        },
+        "trasferta_europa": {
+          "type": "number",
+          "description": "Daily net allowance for Europe business travel in EUR."
+        },
+        "trasferta_extra_ue": {
+          "type": "number",
+          "description": "Daily net allowance for Extra-EU business travel in EUR."
+        },
+        "obiettivi": {
+          "type": "array",
+          "description": "Array of 12 monthly earnings targets in EUR (Jan-Dec)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": [
+        "userId",
+        "nome_utente",
+        "full_nome",
+        "cognome_utente",
+        "email_report",
+        "ore_ordinarie",
+        "ore_ordinarie_sabato",
+        "tariffa_straordinario",
+        "trasferta_italia",
+        "trasferta_europa",
+        "trasferta_extra_ue",
+        "obiettivi",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GiornoRecord": {
+      "title": "GiornoRecord",
+      "description": "A single workday or vacation entry keyed deterministically by ISO date YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 10,
+          "minLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "ISO date YYYY-MM-DD matching document ID."
+        },
+        "anno": {
+          "type": "number",
+          "description": "Calendar year (2000-2100)."
+        },
+        "mese": {
+          "type": "number",
+          "description": "Calendar month (1-12)."
+        },
+        "giorno": {
+          "type": "number",
+          "description": "Day of month (1-31)."
+        },
+        "ore_totali": {
+          "type": "number",
+          "description": "Total logged hours for this day (0-24)."
+        },
+        "is_sabato": {
+          "type": "boolean",
+          "description": "Whether the date falls on a Saturday."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional workday notes."
+        },
+        "is_trasferta": {
+          "type": "boolean",
+          "description": "Whether the workday included business travel allowance."
+        },
+        "tariffa_trasferta": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["", "italia", "europa", "extra_ue"],
+          "description": "Travel destination tier."
+        },
+        "is_ferie": {
+          "type": "boolean",
+          "description": "Whether the day is logged as vacation (Ferie)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last modification."
+        }
+      },
+      "required": [
+        "userId",
+        "data",
+        "anno",
+        "mese",
+        "giorno",
+        "ore_totali",
+        "is_sabato",
+        "note",
+        "is_trasferta",
+        "tariffa_trasferta",
+        "is_ferie",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PagamentoRecord": {
+      "title": "PagamentoRecord",
+      "description": "A received overtime/travel payment record.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 10,
+          "minLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Payment date in ISO YYYY-MM-DD."
+        },
+        "importo": {
+          "type": "number",
+          "description": "Payment amount in EUR (> 0)."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional payment notes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of payment creation."
+        }
+      },
+      "required": [
+        "userId",
+        "data",
+        "importo",
+        "note",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User private profile, settings, and monthly targets isolated strictly to owner."
+    },
+    "/users/{userId}/giorni/{giornoId}": {
+      "schema": { "$ref": "#/entities/GiornoRecord" },
+      "description": "Workday entries keyed by YYYY-MM-DD for zero-duplicate sync."
+    },
+    "/users/{userId}/pagamenti/{pagamentoId}": {
+      "schema": { "$ref": "#/entities/PagamentoRecord" },
+      "description": "Received payments subcollection owned by the user."
+    }
+  }
+}

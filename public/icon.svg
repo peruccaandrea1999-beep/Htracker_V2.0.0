@@ -1,0 +1,43 @@
+<svg width="512" height="512" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="ht-bg" x1="20" y1="12" x2="220" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#122449"/>
+      <stop offset="52%" stop-color="#091329"/>
+      <stop offset="100%" stop-color="#050b18"/>
+    </linearGradient>
+    <radialGradient id="ht-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(152 92) rotate(130) scale(132)">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#06B6D4" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#050B18" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ht-rim" x1="24" y1="14" x2="216" y2="226" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.45"/>
+      <stop offset="45%" stop-color="#2563EB" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.32"/>
+    </linearGradient>
+    <linearGradient id="ht-blue" x1="48" y1="42" x2="188" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="50%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="ht-em" x1="94" y1="146" x2="174" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#6EE7B7"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="236" height="236" rx="56" fill="url(#ht-bg)"/>
+  <rect x="2" y="2" width="236" height="236" rx="56" fill="url(#ht-glow)"/>
+  <rect x="3" y="3" width="234" height="234" rx="55" stroke="url(#ht-rim)" stroke-width="2.5"/>
+  <circle cx="132" cy="132" r="58" fill="#0D1E3F" fill-opacity="0.55" stroke="#1E3A6E" stroke-opacity="0.65" stroke-width="2"/>
+  <rect x="52" y="42" width="22" height="156" rx="11" fill="url(#ht-blue)"/>
+  <path d="M 74 128 A 58 58 0 1 1 132 190" stroke="url(#ht-blue)" stroke-width="18" stroke-linecap="round" fill="none"/>
+  <path d="M 152 186.5 A 58 58 0 0 0 185.5 154" stroke="url(#ht-em)" stroke-width="6" stroke-linecap="round" opacity="0.85"/>
+  <g stroke="#93C5FD" stroke-width="4.5" stroke-linecap="round" opacity="0.65">
+    <line x1="132" y1="86" x2="132" y2="95"/>
+    <line x1="178" y1="132" x2="169" y2="132"/>
+    <line x1="132" y1="178" x2="132" y2="169"/>
+  </g>
+  <path d="M 103 133 L 123 153 L 166 105" stroke="url(#ht-em)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="123" cy="153" r="4.5" fill="#ECFDF5"/>
+</svg>

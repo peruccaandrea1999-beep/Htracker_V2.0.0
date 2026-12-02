@@ -1,0 +1,100 @@
+import React, { useState } from 'react';
+import { Download, Smartphone, X } from 'lucide-react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
+import { InstallGuide } from './InstallGuide';
+
+interface PWAInstallButtonProps {
+  variant?: 'compact' | 'full';
+}
+
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'compact' }) => {
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [showGuide, setShowGuide] = useState(false);
+
+  if (isInstalled) {
+    if (variant === 'full') {
+      return (
+        <div className="flex items-center justify-between rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-3 text-sm text-emerald-400">
+          <span className="flex items-center gap-2 font-medium">
+            <Smartphone className="h-4 w-4 shrink-0" />
+            App installata sulla schermata Home
+          </span>
+          <span className="text-xs font-semibold text-emerald-300">Attiva</span>
+        </div>
+      );
+    }
+    return null;
+  }
+
+  if (isInstallable) {
+    return (
+      <button
+        type="button"
+        onClick={install}
+        className={
+          variant === 'full'
+            ? 'w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm px-4 py-3 transition-colors cursor-pointer whitespace-nowrap'
+            : 'min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-blue-400 text-xs font-semibold px-3 py-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0'
+        }
+      >
+        <Download className="h-4 w-4 shrink-0" />
+        <span>Installa App</span>
+      </button>
+    );
+  }
+
+  if (isIOS || variant === 'full') {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setShowGuide(true)}
+          className={
+            variant === 'full'
+              ? 'w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#1c2640] hover:bg-[#233050] border border-[#1e2d47] text-slate-200 font-semibold text-sm px-4 py-3 transition-colors cursor-pointer whitespace-nowrap'
+              : 'min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1c2640] hover:bg-[#233050] border border-[#1e2d47] text-slate-200 text-xs font-semibold px-3 py-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0'
+          }
+        >
+          <Smartphone className="h-4 w-4 shrink-0 text-blue-400" />
+          <span>{isIOS ? 'Aggiungi a Home' : 'Guida Installazione'}</span>
+        </button>
+
+        {showGuide && (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md p-4"
+            onClick={() => setShowGuide(false)}
+          >
+            <div
+              className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#151d2e] border border-[#1e2d47] p-6 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-display text-lg font-bold text-white">
+                  Installa hTracker
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowGuide(false)}
+                  aria-label="Chiudi guida"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/5 cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <InstallGuide compact />
+              <button
+                type="button"
+                onClick={() => setShowGuide(false)}
+                className="mt-5 w-full min-h-[44px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-colors cursor-pointer"
+              >
+                Ho capito
+              </button>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return null;
+};

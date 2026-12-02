@@ -1,0 +1,716 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BarChart3,
+  BookOpen,
+  CalendarPlus,
+  Download,
+  LayoutDashboard,
+  Settings,
+  Upload,
+  WifiOff,
+} from 'lucide-react';
+import { useHTrackerData } from './firebase/useHTrackerData';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
+import type {
+  AppTab,
+  Giorno,
+  GiornoInput,
+  Pagamento,
+  PagamentoInput,
+  ParsedImportResult,
+  UserSettings,
+} from './types/htracker';
+import { APP_VERSION, formatItalianDate, getInitials, getTodayISO } from './utils/calculations';
+import { BrandLogo } from './components/BrandLogo';
+import { LoginScreen } from './components/LoginScreen';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  AddPaymentModal,
+  ConfirmModal,
+  EditDayModal,
+  ExportModal,
+  ImportModal,
+} from './components/Modals';
+import { DashboardView } from './views/DashboardView';
+import { AddDayView } from './views/AddDayView';
+import { DiaryView } from './views/DiaryView';
+import { AnnualView } from './views/AnnualView';
+import { SettingsView } from './views/SettingsView';
+
+interface ToastState {
+  id: number;
+  msg: string;
+  isErr: boolean;
+}
+
+interface ConfirmDialogState {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  danger: boolean;
+  onConfirm: () => void;
+}
+
+const CONFETTI_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#06b6d4', '#a855f7'];
+
+const NAV_ITEMS: { id: AppTab; label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dash', icon: LayoutDashboard },
+  { id: 'add', label: 'Aggiungi', shortLabel: 'Aggiungi', icon: CalendarPlus },
+  { id: 'diary', label: 'Diario Ore', shortLabel: 'Diario', icon: BookOpen },
+  { id: 'annual', label: 'Annuale', shortLabel: 'Annuale', icon: BarChart3 },
+  { id: 'settings', label: 'Impostazioni', shortLabel: 'Profilo', icon: Settings },
+];
+
+export default function App() {
+  const {
+    user,
+    authReady,
+    dataLoading,
+    authError,
+    settings,
+    obiettivi,
+    giorni,
+    giorniByDate,
+    pagamenti,
+    loginWithGoogle,
+    logout,
+    upsertGiorno,
+    upsertGiorniBatch,
+    deleteGiorno,
+    addPagamento,
+    addPagamentiBatch,
+    deletePagamento,
+    saveSettings,
+    saveObiettivoMese,
+    restoreSettingsAndGoals,
+  } = useHTrackerData();
+
+  const isOnline = useOnlineStatus();
+
+  const now = useMemo(() => new Date(), []);
+  const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
+  const [curYear, setCurYear] = useState(now.getFullYear());
+  const [curMonth, setCurMonth] = useState(now.getMonth() + 1);
+  const [annualYear, setAnnualYear] = useState(now.getFullYear());
+  const [addInitialDate, setAddInitialDate] = useState(getTodayISO());
+
+  // Modals
+  const [editingDay, setEditingDay] = useState<Giorno | null>(null);
+  const [payModalOpen, setPayModalOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(null);
+
+  // Toast & payment confetti
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [confettiPieces, setConfettiPieces] = useState<
+    { id: number; left: number; delay: number; color: string; size: number }[]
+  >([]);
+
+  const showToast = useCallback((msg: string, isErr = false) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    const id = Date.now();
+    setToast({ id, msg, isErr });
+    toastTimerRef.current = setTimeout(() => {
+      setToast((prev) => (prev?.id === id ? null : prev));
+    }, 3400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const triggerConfetti = useCallback(() => {
+    const pieces = Array.from({ length: 28 }, (_, i) => ({
+      id: Date.now() + i,
+      left: 5 + Math.random() * 90,
+      delay: Math.random() * 0.45,
+      color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+      size: 6 + Math.floor(Math.random() * 6),
+    }));
+    setConfettiPieces(pieces);
+    setTimeout(() => setConfettiPieces([]), 2800);
+  }, []);
+
+  const openConfirm = useCallback(
+    (
+      title: string,
+      message: string,
+      confirmLabel: string,
+      danger: boolean,
+      onConfirm: () => void
+    ) => {
+      setConfirmState({ title, message, confirmLabel, danger, onConfirm });
+    },
+    []
+  );
+
+  const handleChangeMonth = useCallback((delta: number) => {
+    setCurMonth((prevMonth) => {
+      const next = prevMonth + delta;
+      if (next > 12) {
+        setCurYear((y) => y + 1);
+        return 1;
+      }
+      if (next < 1) {
+        setCurYear((y) => y - 1);
+        return 12;
+      }
+      return next;
+    });
+  }, []);
+
+  const handleJumpTodayMonth = useCallback(() => {
+    const d = new Date();
+    setCurYear(d.getFullYear());
+    setCurMonth(d.getMonth() + 1);
+  }, []);
+
+  const handleGoAddDate = useCallback((iso: string) => {
+    setAddInitialDate(iso);
+    setActiveTab('add');
+  }, []);
+
+  const handleSwitchTab = useCallback((tab: AppTab) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // CRUD wrappers with clean user feedback
+  const handleQuickLogToday = useCallback(
+    async (input: GiornoInput) => {
+      try {
+        await upsertGiorno(input);
+        showToast(
+          input.is_ferie
+            ? 'Ferie registrate per oggi'
+            : `Registrate ${input.ore_totali}h per oggi`
+        );
+      } catch {
+        showToast('Errore durante il salvataggio rapido', true);
+      }
+    },
+    [upsertGiorno, showToast]
+  );
+
+  const handleSaveDay = useCallback(
+    async (input: GiornoInput) => {
+      const existed = giorniByDate.has(input.data);
+      try {
+        await upsertGiorno(input);
+        showToast(existed ? 'Giornata aggiornata' : 'Giornata salvata nel cloud');
+      } catch {
+        showToast('Errore durante il salvataggio della giornata', true);
+        throw new Error('save-failed');
+      }
+    },
+    [giorniByDate, upsertGiorno, showToast]
+  );
+
+  const handleSaveEditedDay = useCallback(
+    async (input: GiornoInput, previousDateIso: string) => {
+      try {
+        await upsertGiorno(input, previousDateIso);
+        showToast('Modifiche salvate');
+      } catch {
+        showToast('Errore durante il salvataggio', true);
+        throw new Error('edit-failed');
+      }
+    },
+    [upsertGiorno, showToast]
+  );
+
+  const handleSaveBatch = useCallback(
+    async (inputs: GiornoInput[]) => {
+      try {
+        await upsertGiorniBatch(inputs);
+        showToast(`Sincronizzati ${inputs.length} giorni nel cloud`);
+      } catch {
+        showToast('Errore durante il salvataggio multiplo', true);
+        throw new Error('batch-failed');
+      }
+    },
+    [upsertGiorniBatch, showToast]
+  );
+
+  const handleAskDeleteDay = useCallback(
+    (dateIso: string) => {
+      openConfirm(
+        'Elimina Giornata',
+        `Vuoi eliminare definitivamente la registrazione del ${formatItalianDate(dateIso)}?`,
+        'Elimina',
+        true,
+        async () => {
+          setConfirmState(null);
+          try {
+            await deleteGiorno(dateIso);
+            setEditingDay(null);
+            showToast('Giornata eliminata');
+          } catch {
+            showToast('Impossibile eliminare la giornata', true);
+          }
+        }
+      );
+    },
+    [openConfirm, deleteGiorno, showToast]
+  );
+
+  const handleAddPayment = useCallback(
+    async (p: PagamentoInput) => {
+      try {
+        await addPagamento(p);
+        triggerConfetti();
+        showToast(`Pagamento di € ${p.importo.toFixed(2).replace('.', ',')} registrato`);
+      } catch {
+        showToast('Errore durante la registrazione del pagamento', true);
+        throw new Error('pay-failed');
+      }
+    },
+    [addPagamento, triggerConfetti, showToast]
+  );
+
+  const handleAskDeletePayment = useCallback(
+    (p: Pagamento) => {
+      openConfirm(
+        'Elimina Pagamento',
+        `Vuoi rimuovere il pagamento di € ${Number(p.importo).toFixed(2).replace('.', ',')} del ${formatItalianDate(p.data)}?`,
+        'Elimina',
+        true,
+        async () => {
+          setConfirmState(null);
+          try {
+            await deletePagamento(p.id);
+            showToast('Pagamento eliminato');
+          } catch {
+            showToast('Impossibile eliminare il pagamento', true);
+          }
+        }
+      );
+    },
+    [openConfirm, deletePagamento, showToast]
+  );
+
+  const handleSaveSettings = useCallback(
+    async (next: UserSettings) => {
+      try {
+        await saveSettings(next);
+        showToast('Impostazioni salvate nel profilo');
+      } catch {
+        showToast('Errore durante il salvataggio delle impostazioni', true);
+      }
+    },
+    [saveSettings, showToast]
+  );
+
+  const handleSaveGoal = useCallback(
+    async (month1Based: number, val: number) => {
+      try {
+        await saveObiettivoMese(month1Based, val);
+      } catch {
+        showToast('Errore nel salvataggio obiettivo mensile', true);
+      }
+    },
+    [saveObiettivoMese, showToast]
+  );
+
+  const handleImportData = useCallback(
+    async (parsed: ParsedImportResult, onProgress: (done: number, total: number) => void) => {
+      const parts: string[] = [];
+
+      if (parsed.giorni.length > 0) {
+        await upsertGiorniBatch(parsed.giorni, onProgress);
+        parts.push(`${parsed.giorni.length} giorni`);
+      }
+      if (parsed.pagamenti.length > 0) {
+        await addPagamentiBatch(parsed.pagamenti);
+        parts.push(`${parsed.pagamenti.length} pagamenti`);
+      }
+      if (parsed.settings || parsed.obiettivi) {
+        await restoreSettingsAndGoals(parsed.settings, parsed.obiettivi);
+        parts.push('impostazioni');
+      }
+
+      // If imported giorni cover a month, jump Dashboard to the most recent imported month when current month is empty
+      if (parsed.dateRange?.max) {
+        const hasCurrentMonth = giorni.some((g) => g.anno === curYear && g.mese === curMonth);
+        const importedCurrentMonth = parsed.giorni.some(
+          (g) =>
+            parseInt(g.data.slice(0, 4), 10) === curYear &&
+            parseInt(g.data.slice(5, 7), 10) === curMonth
+        );
+        if (!hasCurrentMonth && !importedCurrentMonth) {
+          const maxY = parseInt(parsed.dateRange.max.slice(0, 4), 10);
+          const maxM = parseInt(parsed.dateRange.max.slice(5, 7), 10);
+          if (Number.isFinite(maxY) && Number.isFinite(maxM)) {
+            setCurYear(maxY);
+            setCurMonth(maxM);
+            setAnnualYear(maxY);
+          }
+        }
+      }
+
+      showToast(
+        parts.length > 0
+          ? `Importati con successo: ${parts.join(', ')}`
+          : 'Importazione completata'
+      );
+    },
+    [upsertGiorniBatch, addPagamentiBatch, restoreSettingsAndGoals, giorni, curYear, curMonth, showToast]
+  );
+
+  const handleLogoutAsk = useCallback(() => {
+    openConfirm(
+      'Disconnetti Account',
+      'Vuoi uscire dal tuo account Google su questo dispositivo?',
+      'Esci',
+      false,
+      async () => {
+        setConfirmState(null);
+        await logout();
+      }
+    );
+  }, [openConfirm, logout]);
+
+  // 1. Initial auth / data splash screen
+  if (!authReady || (user && dataLoading)) {
+    return (
+      <div className="min-h-dvh bg-[#0b0f1a] text-slate-100 flex flex-col items-center justify-center p-6">
+        <div className="rounded-[24px] p-3 bg-[#151d2e] border border-[#1e2d47] shadow-2xl mb-4">
+          <BrandLogo size={68} />
+        </div>
+        <div className="font-display text-2xl font-extrabold tracking-tight text-white">
+          h<span className="text-blue-500">Tracker</span>
+        </div>
+        <div className="mt-4 h-1.5 w-36 rounded-full bg-[#1c2640] overflow-hidden">
+          <div className="h-full w-1/2 rounded-full bg-blue-500 animate-pulse" />
+        </div>
+        <p className="mt-3 text-xs text-slate-400">
+          {!authReady ? 'Verifica sessione Google…' : 'Sincronizzazione dati cloud…'}
+        </p>
+      </div>
+    );
+  }
+
+  // 2. Unauthenticated login screen
+  if (!user) {
+    return <LoginScreen onLogin={loginWithGoogle} authError={authError} />;
+  }
+
+  const initials = getInitials(settings);
+
+  // 3. Authenticated multi-user app shell
+  return (
+    <div className="min-h-dvh bg-[#0b0f1a] text-slate-100 flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 bg-[#111827] border-r border-[#1e2d47] z-30">
+        <div className="flex items-center gap-3 px-5 h-16 border-b border-[#1e2d47]">
+          <BrandLogo size={34} />
+          <div>
+            <div className="font-display text-lg font-extrabold tracking-tight text-white leading-none">
+              h<span className="text-blue-500">Tracker</span>
+            </div>
+            <div className="text-[10px] font-num text-slate-500 mt-0.5">v{APP_VERSION} Cloud</div>
+          </div>
+        </div>
+
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Navigazione principale">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSwitchTab(item.id)}
+                className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 rounded-xl text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
+                    : 'text-slate-400 hover:text-white hover:bg-white/[0.04] border border-transparent'
+                }`}
+              >
+                <Icon className="h-4.5 w-4.5 shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+
+          <div className="pt-4 mt-4 border-t border-[#1e2d47] space-y-1.5">
+            <div className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+              Strumenti Dati
+            </div>
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="w-full min-h-[40px] flex items-center gap-3 px-3.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.04] transition-colors cursor-pointer"
+            >
+              <Upload className="h-4 w-4 text-emerald-400 shrink-0" />
+              <span>Importa CSV / JSON</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setExportModalOpen(true)}
+              className="w-full min-h-[40px] flex items-center gap-3 px-3.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.04] transition-colors cursor-pointer"
+            >
+              <Download className="h-4 w-4 text-blue-400 shrink-0" />
+              <span>Esporta PDF / Backup</span>
+            </button>
+          </div>
+        </nav>
+
+        <div className="p-3 border-t border-[#1e2d47] space-y-2.5">
+          <PWAInstallButton variant="compact" />
+          <button
+            type="button"
+            onClick={() => handleSwitchTab('settings')}
+            className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-white/[0.04] transition-colors text-left cursor-pointer"
+          >
+            {user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt={settings.nome_utente}
+                referrerPolicy="no-referrer"
+                className="h-9 w-9 rounded-full object-cover border border-[#1e2d47] shrink-0"
+              />
+            ) : (
+              <div className="h-9 w-9 rounded-full bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center font-display text-xs font-extrabold text-white shrink-0">
+                {initials}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white truncate">
+                {settings.nome_utente || user.displayName || 'Utente'}
+              </div>
+              <div className="text-[11px] text-slate-400 truncate">{user.email}</div>
+            </div>
+          </button>
+        </div>
+      </aside>
+
+      {/* Content Area */}
+      <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+        {/* Offline Banner */}
+        {!isOnline && (
+          <div className="sticky top-0 z-40 bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-200 flex items-center justify-center gap-2 backdrop-blur-md">
+            <WifiOff className="h-3.5 w-3.5 shrink-0" />
+            <span>Sei offline — le modifiche verranno sincronizzate al ritorno della rete.</span>
+          </div>
+        )}
+
+        {/* Mobile Top Bar (compact, <= 56px) */}
+        <header className="lg:hidden sticky top-0 z-30 h-14 pt-safe bg-[#0b0f1a]/92 backdrop-blur-xl border-b border-[#1e2d47] px-4 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => handleSwitchTab('dashboard')}
+            className="flex items-center gap-2.5 cursor-pointer"
+          >
+            <BrandLogo size={30} />
+            <span className="font-display text-lg font-extrabold tracking-tight text-white">
+              h<span className="text-blue-500">Tracker</span>
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <PWAInstallButton variant="compact" />
+            <button
+              type="button"
+              onClick={() => handleSwitchTab('settings')}
+              aria-label="Impostazioni profilo"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full cursor-pointer"
+            >
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={settings.nome_utente}
+                  referrerPolicy="no-referrer"
+                  className="h-8 w-8 rounded-full object-cover border border-[#1e2d47]"
+                />
+              ) : (
+                <div className="h-8 w-8 rounded-full bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center font-display text-xs font-extrabold text-white">
+                  {initials}
+                </div>
+              )}
+            </button>
+          </div>
+        </header>
+
+        {/* Active View */}
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-10">
+          {activeTab === 'dashboard' && (
+            <DashboardView
+              giorni={giorni}
+              giorniByDate={giorniByDate}
+              settings={settings}
+              obiettivi={obiettivi}
+              curYear={curYear}
+              curMonth={curMonth}
+              onChangeMonth={handleChangeMonth}
+              onJumpTodayMonth={handleJumpTodayMonth}
+              onSaveGoal={handleSaveGoal}
+              onOpenEdit={setEditingDay}
+              onGoAddDate={handleGoAddDate}
+              onQuickLogToday={handleQuickLogToday}
+              onOpenExport={() => setExportModalOpen(true)}
+              onOpenImport={() => setImportModalOpen(true)}
+            />
+          )}
+
+          {activeTab === 'add' && (
+            <AddDayView
+              giorni={giorni}
+              giorniByDate={giorniByDate}
+              settings={settings}
+              initialDate={addInitialDate}
+              onSaveDay={handleSaveDay}
+              onSaveBatch={handleSaveBatch}
+              onAskDeleteDay={handleAskDeleteDay}
+              onAskConfirm={openConfirm}
+              onToast={showToast}
+            />
+          )}
+
+          {activeTab === 'diary' && (
+            <DiaryView
+              giorni={giorni}
+              settings={settings}
+              onOpenEdit={setEditingDay}
+            />
+          )}
+
+          {activeTab === 'annual' && (
+            <AnnualView
+              giorni={giorni}
+              pagamenti={pagamenti}
+              settings={settings}
+              annualYear={annualYear}
+              onChangeYear={(delta) => setAnnualYear((y) => y + delta)}
+              onOpenPayModal={() => setPayModalOpen(true)}
+              onAskDeletePayment={handleAskDeletePayment}
+              onOpenEditDay={setEditingDay}
+            />
+          )}
+
+          {activeTab === 'settings' && (
+            <SettingsView
+              user={user}
+              settings={settings}
+              giorniCount={giorni.length}
+              pagamentiCount={pagamenti.length}
+              onSaveSettings={handleSaveSettings}
+              onLogout={handleLogoutAsk}
+              onOpenImport={() => setImportModalOpen(true)}
+              onOpenExport={() => setExportModalOpen(true)}
+            />
+          )}
+        </main>
+
+        {/* Mobile Bottom Navigation Bar */}
+        <nav
+          aria-label="Navigazione mobile"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#0b0f1a]/95 backdrop-blur-xl border-t border-[#1e2d47] pb-safe"
+        >
+          <div className="grid grid-cols-5 h-16 max-w-lg mx-auto px-1">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSwitchTab(item.id)}
+                  className={`flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors cursor-pointer ${
+                    active ? 'text-blue-400' : 'text-slate-500 hover:text-slate-300'
+                  }`}
+                >
+                  <Icon className="h-5 w-5" />
+                  <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+                    {item.shortLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </div>
+
+      {/* Modals */}
+      <EditDayModal
+        giorno={editingDay}
+        settings={settings}
+        onClose={() => setEditingDay(null)}
+        onSave={handleSaveEditedDay}
+        onDelete={handleAskDeleteDay}
+      />
+
+      <AddPaymentModal
+        open={payModalOpen}
+        onClose={() => setPayModalOpen(false)}
+        onAdd={handleAddPayment}
+      />
+
+      <ExportModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        giorni={giorni}
+        pagamenti={pagamenti}
+        settings={settings}
+        obiettivi={obiettivi}
+        curYear={curYear}
+        curMonth={curMonth}
+        onToast={showToast}
+      />
+
+      <ImportModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImport={handleImportData}
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel}
+        danger={confirmState?.danger}
+        onConfirm={() => confirmState?.onConfirm()}
+        onCancel={() => setConfirmState(null)}
+      />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed top-5 left-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold shadow-2xl border backdrop-blur-md max-w-[90vw] text-center ${
+            toast.isErr
+              ? 'bg-red-950/90 border-red-500/50 text-red-200'
+              : 'bg-[#151d2e]/95 border-emerald-500/40 text-emerald-300'
+          }`}
+        >
+          {toast.msg}
+        </div>
+      )}
+
+      {/* Payment Celebration Confetti */}
+      {confettiPieces.length > 0 && (
+        <div className="pointer-events-none fixed inset-0 z-[80] overflow-hidden" aria-hidden="true">
+          {confettiPieces.map((p) => (
+            <span
+              key={p.id}
+              className="animate-confetti absolute -top-3 rounded-sm"
+              style={{
+                left: `${p.left}%`,
+                width: `${p.size}px`,
+                height: `${p.size * 1.4}px`,
+                backgroundColor: p.color,
+                animationDelay: `${p.delay}s`,
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

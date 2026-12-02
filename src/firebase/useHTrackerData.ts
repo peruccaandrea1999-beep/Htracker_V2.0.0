@@ -1,0 +1,589 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import type {
+  Giorno,
+  GiornoInput,
+  Pagamento,
+  PagamentoInput,
+  TariffaTrasferta,
+  UserSettings,
+} from '../types/htracker';
+import { DEFAULT_OBIETTIVI, DEFAULT_SETTINGS } from '../utils/calculations';
+
+function clampNumber(val: number, min: number, max: number, fallback: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function sanitizeTariffa(raw: string, isTrasferta: boolean): TariffaTrasferta {
+  if (!isTrasferta) return '';
+  if (raw === 'europa' || raw === 'extra_ue' || raw === 'italia') return raw;
+  return 'italia';
+}
+
+function sanitizeGiornoFields(input: GiornoInput, defaultOrdHours: number) {
+  const iso = input.data.slice(0, 10);
+  const [yStr, mStr, dStr] = iso.split('-');
+  const anno = parseInt(yStr, 10);
+  const mese = parseInt(mStr, 10);
+  const giorno = parseInt(dStr, 10);
+  const dt = new Date(`${iso}T12:00:00`);
+  const isSabato = dt.getDay() === 6;
+  const isFerie = Boolean(input.is_ferie);
+  const isTrasferta = isFerie ? false : Boolean(input.is_trasferta);
+  const oreTotali = clampNumber(
+    isFerie ? (input.ore_totali > 0 ? input.ore_totali : defaultOrdHours) : input.ore_totali,
+    0,
+    24,
+    0
+  );
+  const note = String(input.note || '').trim().slice(0, 500);
+  const tariffaTrasferta = sanitizeTariffa(input.tariffa_trasferta, isTrasferta);
+
+  return {
+    data: iso,
+    anno,
+    mese,
+    giorno,
+    ore_totali: oreTotali,
+    is_sabato: isSabato,
+    note,
+    is_trasferta: isTrasferta,
+    tariffa_trasferta: tariffaTrasferta,
+    is_ferie: isFerie,
+  };
+}
+
+function generateSafeId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${Date.now()}_${rand}`;
+}
+
+export function useHTrackerData() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [profileReady, setProfileReady] = useState(false);
+  const [dataLoading, setDataLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [obiettivi, setObiettivi] = useState<number[]>(DEFAULT_OBIETTIVI);
+  const [giorni, setGiorni] = useState<Giorno[]>([]);
+  const [pagamenti, setPagamenti] = useState<Pagamento[]>([]);
+
+  const giorniMapRef = useRef<Map<string, Giorno>>(new Map());
+
+  useEffect(() => {
+    const map = new Map<string, Giorno>();
+    giorni.forEach((g) => map.set(g.data, g));
+    giorniMapRef.current = map;
+  }, [giorni]);
+
+  // 1. Auth state listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      setUser(u);
+      setAuthReady(true);
+      setAuthError(null);
+
+      if (!u) {
+        setProfileReady(false);
+        setDataLoading(false);
+        setGiorni([]);
+        setPagamenti([]);
+        setSettings(DEFAULT_SETTINGS);
+        setObiettivi(DEFAULT_OBIETTIVI);
+        return;
+      }
+
+      setDataLoading(true);
+      // Ensure parent user document exists before attaching subcollection listeners
+      const userPath = `users/${u.uid}`;
+      try {
+        const userRef = doc(db, 'users', u.uid);
+        const snap = await getDoc(userRef);
+        if (!snap.exists()) {
+          const displayName = (u.displayName || '').trim();
+          const nameParts = displayName.split(/\s+/);
+          const firstName = (nameParts[0] || 'Utente').slice(0, 80);
+          const lastName = nameParts.slice(1).join(' ').slice(0, 80);
+
+          await setDoc(userRef, {
+            userId: u.uid,
+            nome_utente: firstName,
+            full_nome: firstName,
+            cognome_utente: lastName,
+            email_report: (u.email || '').slice(0, 160),
+            ore_ordinarie: DEFAULT_SETTINGS.ore_ordinarie,
+            ore_ordinarie_sabato: DEFAULT_SETTINGS.ore_ordinarie_sabato,
+            tariffa_straordinario: DEFAULT_SETTINGS.tariffa_straordinario,
+            trasferta_italia: DEFAULT_SETTINGS.trasferta_italia,
+            trasferta_europa: DEFAULT_SETTINGS.trasferta_europa,
+            trasferta_extra_ue: DEFAULT_SETTINGS.trasferta_extra_ue,
+            obiettivi: [...DEFAULT_OBIETTIVI],
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        setProfileReady(true);
+      } catch (err) {
+        setDataLoading(false);
+        handleFirestoreError(err, OperationType.WRITE, userPath);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // 2. Real-time Firestore listeners once auth & parent profile are ready
+  useEffect(() => {
+    if (!authReady || !user || !profileReady) return;
+
+    const uid = user.uid;
+    let loadedProfile = false;
+    let loadedGiorni = false;
+    let loadedPagamenti = false;
+
+    const checkAllLoaded = () => {
+      if (loadedProfile && loadedGiorni && loadedPagamenti) {
+        setDataLoading(false);
+      }
+    };
+
+    const userPath = `users/${uid}`;
+    const unsubProfile = onSnapshot(
+      doc(db, 'users', uid),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          setSettings({
+            nome_utente: String(d.nome_utente ?? DEFAULT_SETTINGS.nome_utente),
+            full_nome: String(d.full_nome ?? ''),
+            cognome_utente: String(d.cognome_utente ?? ''),
+            email_report: String(d.email_report ?? user.email ?? ''),
+            ore_ordinarie: Number(d.ore_ordinarie ?? DEFAULT_SETTINGS.ore_ordinarie),
+            ore_ordinarie_sabato: Number(
+              d.ore_ordinarie_sabato ?? DEFAULT_SETTINGS.ore_ordinarie_sabato
+            ),
+            tariffa_straordinario: Number(
+              d.tariffa_straordinario ?? DEFAULT_SETTINGS.tariffa_straordinario
+            ),
+            trasferta_italia: Number(d.trasferta_italia ?? DEFAULT_SETTINGS.trasferta_italia),
+            trasferta_europa: Number(d.trasferta_europa ?? DEFAULT_SETTINGS.trasferta_europa),
+            trasferta_extra_ue: Number(
+              d.trasferta_extra_ue ?? DEFAULT_SETTINGS.trasferta_extra_ue
+            ),
+          });
+          if (Array.isArray(d.obiettivi) && d.obiettivi.length === 12) {
+            setObiettivi(d.obiettivi.map((v: unknown) => Number(v) || 0));
+          }
+        }
+        loadedProfile = true;
+        checkAllLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, userPath)
+    );
+
+    const giorniPath = `users/${uid}/giorni`;
+    const giorniQ = query(collection(db, 'users', uid, 'giorni'), where('userId', '==', uid));
+    const unsubGiorni = onSnapshot(
+      giorniQ,
+      (snap) => {
+        const items: Giorno[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            userId: String(d.userId || uid),
+            data: String(d.data || docSnap.id),
+            anno: Number(d.anno),
+            mese: Number(d.mese),
+            giorno: Number(d.giorno),
+            ore_totali: Number(d.ore_totali) || 0,
+            is_sabato: Boolean(d.is_sabato),
+            note: String(d.note || ''),
+            is_trasferta: Boolean(d.is_trasferta),
+            tariffa_trasferta: (d.tariffa_trasferta || '') as TariffaTrasferta,
+            is_ferie: Boolean(d.is_ferie),
+          };
+        });
+        setGiorni(items);
+        loadedGiorni = true;
+        checkAllLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, giorniPath)
+    );
+
+    const pagamentiPath = `users/${uid}/pagamenti`;
+    const pagamentiQ = query(collection(db, 'users', uid, 'pagamenti'), where('userId', '==', uid));
+    const unsubPagamenti = onSnapshot(
+      pagamentiQ,
+      (snap) => {
+        const items: Pagamento[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            userId: String(d.userId || uid),
+            data: String(d.data || ''),
+            importo: Number(d.importo) || 0,
+            note: String(d.note || ''),
+          };
+        });
+        setPagamenti(items);
+        loadedPagamenti = true;
+        checkAllLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, pagamentiPath)
+    );
+
+    return () => {
+      unsubProfile();
+      unsubGiorni();
+      unsubPagamenti();
+    };
+  }, [authReady, user, profileReady]);
+
+  // 3. Auth Actions
+  const loginWithGoogle = useCallback(async () => {
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-closed-by-user') return;
+      if (code === 'auth/popup-blocked') {
+        setAuthError('Il browser ha bloccato il popup di accesso Google. Consenti i popup e riprova.');
+      } else {
+        setAuthError('Impossibile completare l’accesso con Google. Riprova tra poco.');
+      }
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    await signOut(auth);
+  }, []);
+
+  // 4. CRUD Mutations
+  const upsertGiorno = useCallback(
+    async (input: GiornoInput, previousDateIso?: string) => {
+      if (!user) throw new Error('Utente non autenticato');
+      const uid = user.uid;
+      const fields = sanitizeGiornoFields(input, settings.ore_ordinarie);
+      const targetPath = `users/${uid}/giorni/${fields.data}`;
+      const targetRef = doc(db, 'users', uid, 'giorni', fields.data);
+      const existsAtTarget = giorniMapRef.current.has(fields.data);
+
+      try {
+        if (previousDateIso && previousDateIso !== fields.data) {
+          // Date changed: atomically move record via writeBatch
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'users', uid, 'giorni', previousDateIso));
+          if (existsAtTarget) {
+            batch.update(targetRef, {
+              ore_totali: fields.ore_totali,
+              is_sabato: fields.is_sabato,
+              note: fields.note,
+              is_trasferta: fields.is_trasferta,
+              tariffa_trasferta: fields.tariffa_trasferta,
+              is_ferie: fields.is_ferie,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            batch.set(targetRef, {
+              userId: uid,
+              ...fields,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+          return;
+        }
+
+        if (existsAtTarget) {
+          await updateDoc(targetRef, {
+            ore_totali: fields.ore_totali,
+            is_sabato: fields.is_sabato,
+            note: fields.note,
+            is_trasferta: fields.is_trasferta,
+            tariffa_trasferta: fields.tariffa_trasferta,
+            is_ferie: fields.is_ferie,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(targetRef, {
+            userId: uid,
+            ...fields,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(
+          err,
+          existsAtTarget ? OperationType.UPDATE : OperationType.CREATE,
+          targetPath
+        );
+      }
+    },
+    [user, settings.ore_ordinarie]
+  );
+
+  const upsertGiorniBatch = useCallback(
+    async (inputs: GiornoInput[], onProgress?: (done: number, total: number) => void) => {
+      if (!user) throw new Error('Utente non autenticato');
+      const uid = user.uid;
+      const basePath = `users/${uid}/giorni`;
+
+      // Deduplicate incoming batch by date before writing
+      const dedup = new Map<string, GiornoInput>();
+      for (const item of inputs) {
+        dedup.set(item.data.slice(0, 10), item);
+      }
+      const uniqueList = Array.from(dedup.values());
+      const CHUNK_SIZE = 400;
+
+      try {
+        let processed = 0;
+        for (let i = 0; i < uniqueList.length; i += CHUNK_SIZE) {
+          const chunk = uniqueList.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+
+          for (const item of chunk) {
+            const fields = sanitizeGiornoFields(item, settings.ore_ordinarie);
+            const ref = doc(db, 'users', uid, 'giorni', fields.data);
+            if (giorniMapRef.current.has(fields.data)) {
+              batch.update(ref, {
+                ore_totali: fields.ore_totali,
+                is_sabato: fields.is_sabato,
+                note: fields.note,
+                is_trasferta: fields.is_trasferta,
+                tariffa_trasferta: fields.tariffa_trasferta,
+                is_ferie: fields.is_ferie,
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              batch.set(ref, {
+                userId: uid,
+                ...fields,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+
+          await batch.commit();
+          processed += chunk.length;
+          onProgress?.(processed, uniqueList.length);
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, basePath);
+      }
+    },
+    [user, settings.ore_ordinarie]
+  );
+
+  const deleteGiorno = useCallback(
+    async (dateIso: string) => {
+      if (!user) throw new Error('Utente non autenticato');
+      const uid = user.uid;
+      const path = `users/${uid}/giorni/${dateIso}`;
+      try {
+        await deleteDoc(doc(db, 'users', uid, 'giorni', dateIso));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [user]
+  );
+
+  const addPagamento = useCallback(
+    async (input: PagamentoInput) => {
+      if (!user) throw new Error('Utente non autenticato');
+      const uid = user.uid;
+      const id = generateSafeId('pay');
+      const path = `users/${uid}/pagamenti/${id}`;
+      try {
+        await setDoc(doc(db, 'users', uid, 'pagamenti', id), {
+          userId: uid,
+          data: input.data.slice(0, 10),
+          importo: clampNumber(input.importo, 0.01, 1000000, 0.01),
+          note: String(input.note || '').trim().slice(0, 300),
+          createdAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [user]
+  );
+
+  const addPagamentiBatch = useCallback(
+    async (inputs: PagamentoInput[]) => {
+      if (!user || inputs.length === 0) return;
+      const uid = user.uid;
+      const basePath = `users/${uid}/pagamenti`;
+      const CHUNK_SIZE = 400;
+      try {
+        for (let i = 0; i < inputs.length; i += CHUNK_SIZE) {
+          const chunk = inputs.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          chunk.forEach((p, idx) => {
+            const id = `${generateSafeId('pay')}_${idx}`;
+            const ref = doc(db, 'users', uid, 'pagamenti', id);
+            batch.set(ref, {
+              userId: uid,
+              data: p.data.slice(0, 10),
+              importo: clampNumber(p.importo, 0.01, 1000000, 0.01),
+              note: String(p.note || '').trim().slice(0, 300),
+              createdAt: serverTimestamp(),
+            });
+          });
+          await batch.commit();
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, basePath);
+      }
+    },
+    [user]
+  );
+
+  const deletePagamento = useCallback(
+    async (id: string) => {
+      if (!user) throw new Error('Utente non autenticato');
+      const uid = user.uid;
+      const path = `users/${uid}/pagamenti/${id}`;
+      try {
+        await deleteDoc(doc(db, 'users', uid, 'pagamenti', id));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [user]
+  );
+
+  const saveSettings = useCallback(
+    async (next: UserSettings) => {
+      if (!user) throw new Error('Utente non autenticato');
+      const uid = user.uid;
+      const path = `users/${uid}`;
+      try {
+        await updateDoc(doc(db, 'users', uid), {
+          nome_utente: String(next.nome_utente || 'Utente').trim().slice(0, 80),
+          full_nome: String(next.full_nome || '').trim().slice(0, 80),
+          cognome_utente: String(next.cognome_utente || '').trim().slice(0, 80),
+          email_report: String(next.email_report || '').trim().slice(0, 160),
+          ore_ordinarie: clampNumber(next.ore_ordinarie, 0, 24, 8),
+          ore_ordinarie_sabato: clampNumber(next.ore_ordinarie_sabato, 0, 24, 0),
+          tariffa_straordinario: clampNumber(next.tariffa_straordinario, 0, 10000, 12),
+          trasferta_italia: clampNumber(next.trasferta_italia, 0, 10000, 15),
+          trasferta_europa: clampNumber(next.trasferta_europa, 0, 10000, 25),
+          trasferta_extra_ue: clampNumber(next.trasferta_extra_ue, 0, 10000, 35),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [user]
+  );
+
+  const saveObiettivoMese = useCallback(
+    async (monthIndex1Based: number, val: number) => {
+      if (!user) throw new Error('Utente non autenticato');
+      const uid = user.uid;
+      const path = `users/${uid}`;
+      const next = [...obiettivi];
+      next[monthIndex1Based - 1] = clampNumber(val, 0, 100000, 0);
+      setObiettivi(next);
+      try {
+        await updateDoc(doc(db, 'users', uid), {
+          obiettivi: next,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [user, obiettivi]
+  );
+
+  const restoreSettingsAndGoals = useCallback(
+    async (partialSettings?: Partial<UserSettings>, nextObiettivi?: number[]) => {
+      if (!user) return;
+      const uid = user.uid;
+      const path = `users/${uid}`;
+      const merged = { ...settings, ...(partialSettings || {}) };
+      const finalGoals =
+        nextObiettivi && nextObiettivi.length === 12
+          ? nextObiettivi.map((v) => clampNumber(v, 0, 100000, 120))
+          : obiettivi;
+      try {
+        await updateDoc(doc(db, 'users', uid), {
+          nome_utente: String(merged.nome_utente || 'Utente').trim().slice(0, 80),
+          full_nome: String(merged.full_nome || '').trim().slice(0, 80),
+          cognome_utente: String(merged.cognome_utente || '').trim().slice(0, 80),
+          email_report: String(merged.email_report || '').trim().slice(0, 160),
+          ore_ordinarie: clampNumber(merged.ore_ordinarie, 0, 24, 8),
+          ore_ordinarie_sabato: clampNumber(merged.ore_ordinarie_sabato, 0, 24, 0),
+          tariffa_straordinario: clampNumber(merged.tariffa_straordinario, 0, 10000, 12),
+          trasferta_italia: clampNumber(merged.trasferta_italia, 0, 10000, 15),
+          trasferta_europa: clampNumber(merged.trasferta_europa, 0, 10000, 25),
+          trasferta_extra_ue: clampNumber(merged.trasferta_extra_ue, 0, 10000, 35),
+          obiettivi: finalGoals,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [user, settings, obiettivi]
+  );
+
+  const giorniByDate = useMemo(() => {
+    const map = new Map<string, Giorno>();
+    for (const g of giorni) map.set(g.data, g);
+    return map;
+  }, [giorni]);
+
+  return {
+    user,
+    authReady,
+    dataLoading,
+    authError,
+    settings,
+    obiettivi,
+    giorni,
+    giorniByDate,
+    pagamenti,
+    loginWithGoogle,
+    logout,
+    upsertGiorno,
+    upsertGiorniBatch,
+    deleteGiorno,
+    addPagamento,
+    addPagamentiBatch,
+    deletePagamento,
+    saveSettings,
+    saveObiettivoMese,
+    restoreSettingsAndGoals,
+  };
+}
