@@ -629,19 +629,28 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   );
 };
 
-// ─── Import Data Modal (Google Sheets CSV & JSON Backup) ───
+// ─── Import Data Modal (Unified hTracker_migrazione.csv, Google Sheets CSV & JSON Backup) ───
 interface ImportModalProps {
   open: boolean;
   onClose: () => void;
+  welcomeMode?: boolean;
+  onSkipWelcome?: () => void;
   onImport: (
     parsed: ParsedImportResult,
     onProgress: (done: number, total: number) => void
   ) => Promise<void>;
 }
 
-export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose, onImport }) => {
+export const ImportModal: React.FC<ImportModalProps> = ({
+  open,
+  onClose,
+  welcomeMode = false,
+  onSkipWelcome,
+  onImport,
+}) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pasteMode, setPasteMode] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [rawText, setRawText] = useState('');
   const [fileName, setFileName] = useState('');
   const [parsed, setParsed] = useState<ParsedImportResult | null>(null);
@@ -650,6 +659,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose, onImpor
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
   const reset = () => {
+    setPasteMode(false);
+    setDragging(false);
     setRawText('');
     setFileName('');
     setParsed(null);
@@ -674,15 +685,27 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose, onImpor
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const readFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
       const content = String(reader.result || '');
       analyzeContent(content, file.name);
     };
     reader.readAsText(file, 'utf-8');
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    readFile(file);
+    e.target.value = '';
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) readFile(file);
   };
 
   const handleConfirmImport = async () => {
@@ -699,16 +722,32 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose, onImpor
     }
   };
 
+  const settingsCount = parsed?.settings ? Object.keys(parsed.settings).length : 0;
+  const hasGoals = Boolean(parsed?.obiettivi && parsed.obiettivi.length === 12);
+
   return (
-    <ModalShell open={open} onClose={onClose} title="Importa Dati Esistenti">
+    <ModalShell
+      open={open}
+      onClose={welcomeMode && onSkipWelcome ? onSkipWelcome : onClose}
+      title={welcomeMode ? 'Benvenuto nel nuovo hTracker' : 'Importa Dati Esistenti'}
+    >
       <div className="space-y-4">
-        <p className="text-xs text-slate-400 leading-relaxed">
-          Carica il file <strong className="text-slate-200">.CSV</strong> esportato da Google Sheets
-          (foglio <code className="text-blue-400">giorni</code> o{' '}
-          <code className="text-blue-400">pagamenti</code>), un report hTracker oppure un backup{' '}
-          <strong className="text-slate-200">.JSON</strong>. I decimali con virgola e le date
-          duplicate vengono puliti automaticamente.
-        </p>
+        {welcomeMode ? (
+          <div className="rounded-2xl bg-gradient-to-br from-blue-600/15 to-emerald-500/10 border border-blue-500/25 p-3.5 text-xs text-slate-300 leading-relaxed">
+            Hai scaricato <code className="text-emerald-300 font-semibold">hTracker_migrazione.csv</code>{' '}
+            dalla vecchia app? Selezionalo qui sotto per trasferire in un attimo{' '}
+            <strong className="text-white">giorni, pagamenti, tariffe e obiettivi mensili</strong> nel
+            tuo account cloud.
+          </div>
+        ) : (
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Carica <code className="text-emerald-400 font-semibold">hTracker_migrazione.csv</code>{' '}
+            (migrazione completa dalla vecchia app), un CSV di Google Sheets (
+            <code className="text-blue-400">giorni</code> o{' '}
+            <code className="text-blue-400">pagamenti</code>) oppure un backup{' '}
+            <strong className="text-slate-200">.JSON</strong>.
+          </p>
+        )}
 
         {/* Mode toggle */}
         <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0b0f1a] border border-[#1e2d47]">
@@ -737,21 +776,33 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose, onImpor
             <input
               ref={fileInputRef}
               type="file"
-              accept=".csv,.txt,.json"
+              accept=".csv,.txt,.json,text/csv,application/json"
               onChange={handleFileChange}
               className="hidden"
             />
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="w-full min-h-[108px] rounded-2xl border-2 border-dashed border-[#1e2d47] hover:border-blue-500/60 bg-[#0b0f1a]/60 flex flex-col items-center justify-center gap-2 p-4 text-center transition-colors cursor-pointer"
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={handleDrop}
+              className={`w-full min-h-[120px] rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-2 p-4 text-center transition-colors cursor-pointer ${
+                dragging
+                  ? 'border-emerald-400 bg-emerald-500/10'
+                  : 'border-[#1e2d47] hover:border-blue-500/60 bg-[#0b0f1a]/60'
+              }`}
             >
-              <Upload className="h-6 w-6 text-blue-400" />
+              <div className="h-10 w-10 rounded-xl bg-blue-500/15 text-blue-400 flex items-center justify-center">
+                <Upload className="h-5 w-5" />
+              </div>
               <span className="text-sm font-semibold text-white">
-                {fileName || 'Seleziona file CSV o JSON'}
+                {fileName || 'Seleziona hTracker_migrazione.csv'}
               </span>
               <span className="text-[11px] text-slate-400">
-                Supporta export diretto Google Sheets (V1) e Backup JSON
+                Tocca per scegliere il file o trascinalo qui (CSV / JSON)
               </span>
             </button>
           </div>
@@ -761,7 +812,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose, onImpor
               rows={5}
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
-              placeholder="Incolla qui il contenuto del CSV (inclusa l'intestazione id,data,anno...)"
+              placeholder="Incolla qui il contenuto di hTracker_migrazione.csv o di un backup JSON…"
               className="w-full rounded-xl bg-[#0b0f1a] border border-[#1e2d47] p-3 text-xs font-num text-slate-200 focus:border-blue-500 focus:outline-none resize-none"
             />
             <button
@@ -783,32 +834,54 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose, onImpor
         )}
 
         {parsed && (
-          <div className="rounded-2xl bg-[#0b0f1a] border border-emerald-500/30 p-4 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-emerald-400">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>Anteprima pronta per la sincronizzazione</span>
+          <div className="rounded-2xl bg-[#0b0f1a] border border-emerald-500/35 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-emerald-400">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>
+                  {parsed.kind === 'migrazione_csv'
+                    ? 'Pacchetto migrazione riconosciuto'
+                    : 'Anteprima pronta per il Cloud'}
+                </span>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               {parsed.giorni.length > 0 && (
-                <div>
-                  <div className="text-slate-400">Giorni validi</div>
-                  <div className="font-num text-base font-bold text-white">
+                <div className="rounded-xl bg-[#151d2e] border border-[#1e2d47] p-2.5">
+                  <div className="text-slate-400">Giorni</div>
+                  <div className="font-num text-base font-bold text-white mt-0.5">
                     {parsed.giorni.length}
                   </div>
                 </div>
               )}
               {parsed.pagamenti.length > 0 && (
-                <div>
+                <div className="rounded-xl bg-[#151d2e] border border-[#1e2d47] p-2.5">
                   <div className="text-slate-400">Pagamenti</div>
-                  <div className="font-num text-base font-bold text-emerald-400">
+                  <div className="font-num text-base font-bold text-emerald-400 mt-0.5">
                     {parsed.pagamenti.length}
                   </div>
                 </div>
               )}
+              {settingsCount > 0 && (
+                <div className="rounded-xl bg-[#151d2e] border border-[#1e2d47] p-2.5">
+                  <div className="text-slate-400">Impostazioni</div>
+                  <div className="text-xs font-semibold text-blue-400 mt-1">
+                    {settingsCount} parametri
+                  </div>
+                </div>
+              )}
+              {hasGoals && (
+                <div className="rounded-xl bg-[#151d2e] border border-[#1e2d47] p-2.5">
+                  <div className="text-slate-400">Obiettivi</div>
+                  <div className="text-xs font-semibold text-amber-400 mt-1">
+                    12 mesi inclusi
+                  </div>
+                </div>
+              )}
               {parsed.dateRange && (
-                <div className="col-span-2">
-                  <div className="text-slate-400">Intervallo date</div>
+                <div className="col-span-2 pt-1">
+                  <div className="text-slate-400">Periodo coperto</div>
                   <div className="font-num text-xs font-semibold text-slate-200 mt-0.5">
                     {formatItalianDate(parsed.dateRange.min)} →{' '}
                     {formatItalianDate(parsed.dateRange.max)}
@@ -853,12 +926,25 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose, onImpor
               className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition-colors cursor-pointer disabled:opacity-60"
             >
               {importing
-                ? 'Sincronizzazione in corso…'
-                : `Importa ${parsed.giorni.length || parsed.pagamenti.length} record nel Cloud`}
+                ? 'Trasferimento dati nel Cloud…'
+                : parsed.kind === 'migrazione_csv' || parsed.kind === 'json_backup'
+                  ? 'Importa tutto nel Cloud'
+                  : `Importa ${parsed.giorni.length || parsed.pagamenti.length} record nel Cloud`}
             </button>
           </div>
+        )}
+
+        {welcomeMode && onSkipWelcome && !importing && (
+          <button
+            type="button"
+            onClick={onSkipWelcome}
+            className="w-full min-h-[42px] rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors cursor-pointer"
+          >
+            Inizia da zero (potrai sempre importare dalle Impostazioni)
+          </button>
         )}
       </div>
     </ModalShell>
   );
 };
+

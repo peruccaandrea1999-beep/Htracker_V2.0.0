@@ -74,7 +74,7 @@ export interface BenchmarkStats {
 }
 
 export interface ParsedImportResult {
-  kind: 'giorni_csv' | 'pagamenti_csv' | 'json_backup';
+  kind: 'migrazione_csv' | 'giorni_csv' | 'pagamenti_csv' | 'json_backup';
   giorni: GiornoInput[];
   pagamenti: PagamentoInput[];
   settings?: Partial<UserSettings>;

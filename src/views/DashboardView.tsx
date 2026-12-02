@@ -287,11 +287,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="rounded-2xl bg-gradient-to-r from-blue-600/15 to-emerald-500/10 border border-blue-500/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-base font-bold text-white">
-              Hai già uno storico su Google Sheets?
+              Vieni dalla vecchia app hTracker?
             </h2>
             <p className="text-xs text-slate-300 mt-1">
-              Importa il file CSV del vecchio hTracker in un attimo: date duplicate e decimali con
-              virgola vengono puliti automaticamente.
+              Carica <strong className="text-emerald-300">hTracker_migrazione.csv</strong> per
+              importare insieme giorni, pagamenti, tariffe e obiettivi mensili in un click.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -301,7 +301,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Upload className="h-4 w-4" />
-              Importa CSV
+              Importa Migrazione
             </button>
             <button
               type="button"

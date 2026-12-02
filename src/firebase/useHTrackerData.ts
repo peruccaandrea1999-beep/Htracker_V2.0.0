@@ -92,12 +92,17 @@ export function useHTrackerData() {
   const [pagamenti, setPagamenti] = useState<Pagamento[]>([]);
 
   const giorniMapRef = useRef<Map<string, Giorno>>(new Map());
+  const pagamentiRef = useRef<Pagamento[]>([]);
 
   useEffect(() => {
     const map = new Map<string, Giorno>();
     giorni.forEach((g) => map.set(g.data, g));
     giorniMapRef.current = map;
   }, [giorni]);
+
+  useEffect(() => {
+    pagamentiRef.current = pagamenti;
+  }, [pagamenti]);
 
   // 1. Auth state listener
   useEffect(() => {
@@ -438,13 +443,28 @@ export function useHTrackerData() {
 
   const addPagamentiBatch = useCallback(
     async (inputs: PagamentoInput[]) => {
-      if (!user || inputs.length === 0) return;
+      if (!user || inputs.length === 0) return 0;
       const uid = user.uid;
       const basePath = `users/${uid}/pagamenti`;
+
+      // Skip payments that already exist (idempotent re-import of hTracker_migrazione.csv)
+      const existingKeys = new Set(
+        pagamentiRef.current.map(
+          (p) => `${p.data.slice(0, 10)}|${Number(p.importo).toFixed(2)}|${(p.note || '').trim().toLowerCase()}`
+        )
+      );
+      const freshInputs = inputs.filter((p) => {
+        const key = `${p.data.slice(0, 10)}|${clampNumber(p.importo, 0.01, 1000000, 0.01).toFixed(2)}|${String(p.note || '').trim().toLowerCase()}`;
+        if (existingKeys.has(key)) return false;
+        existingKeys.add(key);
+        return true;
+      });
+      if (freshInputs.length === 0) return 0;
+
       const CHUNK_SIZE = 400;
       try {
-        for (let i = 0; i < inputs.length; i += CHUNK_SIZE) {
-          const chunk = inputs.slice(i, i + CHUNK_SIZE);
+        for (let i = 0; i < freshInputs.length; i += CHUNK_SIZE) {
+          const chunk = freshInputs.slice(i, i + CHUNK_SIZE);
           const batch = writeBatch(db);
           chunk.forEach((p, idx) => {
             const id = `${generateSafeId('pay')}_${idx}`;
@@ -459,8 +479,10 @@ export function useHTrackerData() {
           });
           await batch.commit();
         }
+        return freshInputs.length;
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, basePath);
+        return 0;
       }
     },
     [user]

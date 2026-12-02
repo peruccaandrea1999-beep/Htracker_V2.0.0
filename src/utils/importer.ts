@@ -285,7 +285,193 @@ export function parseImportFileContent(content: string): ParsedImportResult {
   const dataRows = rows.slice(1);
   const warnings: string[] = [];
 
-  // Detect Pagamenti CSV: contains "importo"
+  // 2A. Unified hTracker Migration CSV (exportMigrazioneCsv from updated Apps Script):
+  // Headers: tipo,id,data,ore_totali,is_sabato,is_trasferta,tariffa_trasferta,is_ferie,note,importo,chiave,valore,mese,created_at
+  const isUnifiedMigration =
+    headers.includes('tipo') && headers.includes('chiave') && headers.includes('valore');
+
+  if (isUnifiedMigration) {
+    const col = (name: string, fallback: number) => {
+      const i = headers.indexOf(name);
+      return i !== -1 ? i : fallback;
+    };
+
+    const idxTipo = col('tipo', 0);
+    const idxData = col('data', 2);
+    const idxOre = col('ore_totali', 3);
+    const idxTrasferta = col('is_trasferta', 5);
+    const idxTariffa = col('tariffa_trasferta', 6);
+    const idxFerie = col('is_ferie', 7);
+    const idxNote = col('note', 8);
+    const idxImporto = col('importo', 9);
+    const idxChiave = col('chiave', 10);
+    const idxValore = col('valore', 11);
+    const idxMese = col('mese', 12);
+    const idxCreatedAt = col('created_at', 13);
+
+    const dedupGiorni = new Map<string, { score: number; record: GiornoInput }>();
+    const pagamenti: PagamentoInput[] = [];
+    const seenPayments = new Set<string>();
+    const parsedSettings: Partial<UserSettings> = {};
+    let hasSettings = false;
+    const parsedObiettivi = new Array<number>(12).fill(120);
+    let hasObiettivi = false;
+    let duplicatesMerged = 0;
+    let skippedRows = 0;
+
+    dataRows.forEach((r, idx) => {
+      const kind = String(r[idxTipo] || '')
+        .trim()
+        .toLowerCase();
+
+      if (kind === 'giorno') {
+        const iso = parseDateToISO(r[idxData]);
+        if (!iso) {
+          skippedRows++;
+          return;
+        }
+        const isFerie = parseBool(r[idxFerie]);
+        const isTrasferta = isFerie ? false : parseBool(r[idxTrasferta]);
+        const oreRaw = parseItalianNumber(r[idxOre]);
+        const oreTotali = Math.min(24, Math.max(0, isFerie ? (oreRaw > 0 ? oreRaw : 8) : oreRaw));
+        const tariffa = normalizeTariffa(r[idxTariffa], isTrasferta);
+        const note = String(r[idxNote] || '').slice(0, 500);
+        const score = parseTimestampScore(r[idxCreatedAt], idx);
+
+        const candidate: GiornoInput = {
+          data: iso,
+          ore_totali: oreTotali,
+          note,
+          is_trasferta: isTrasferta,
+          tariffa_trasferta: tariffa,
+          is_ferie: isFerie,
+        };
+
+        const existing = dedupGiorni.get(iso);
+        if (existing) {
+          duplicatesMerged++;
+          if (score >= existing.score) {
+            dedupGiorni.set(iso, { score, record: candidate });
+          }
+        } else {
+          dedupGiorni.set(iso, { score, record: candidate });
+        }
+        return;
+      }
+
+      if (kind === 'pagamento') {
+        const iso = parseDateToISO(r[idxData]);
+        const importo = parseItalianNumber(r[idxImporto]);
+        if (!iso || importo <= 0) {
+          skippedRows++;
+          return;
+        }
+        const note = String(r[idxNote] || '').trim().slice(0, 300);
+        const capped = Math.min(1000000, importo);
+        const dedupKey = `${iso}|${capped.toFixed(2)}|${note.toLowerCase()}`;
+        if (!seenPayments.has(dedupKey)) {
+          seenPayments.add(dedupKey);
+          pagamenti.push({ data: iso, importo: capped, note });
+        }
+        return;
+      }
+
+      if (kind === 'impostazione') {
+        const k = String(r[idxChiave] || '').trim();
+        const v = String(r[idxValore] ?? '').trim();
+        if (!k) return;
+        switch (k) {
+          case 'nome_utente':
+            parsedSettings.nome_utente = v.slice(0, 80);
+            hasSettings = true;
+            break;
+          case 'full_nome':
+            parsedSettings.full_nome = v.slice(0, 80);
+            hasSettings = true;
+            break;
+          case 'cognome_utente':
+            parsedSettings.cognome_utente = v.slice(0, 80);
+            hasSettings = true;
+            break;
+          case 'email_report':
+            parsedSettings.email_report = v.slice(0, 160);
+            hasSettings = true;
+            break;
+          case 'ore_ordinarie':
+            parsedSettings.ore_ordinarie = Math.min(24, Math.max(0, parseItalianNumber(v)));
+            hasSettings = true;
+            break;
+          case 'ore_ordinarie_sabato':
+            parsedSettings.ore_ordinarie_sabato = Math.min(24, Math.max(0, parseItalianNumber(v)));
+            hasSettings = true;
+            break;
+          case 'tariffa_straordinario':
+            parsedSettings.tariffa_straordinario = Math.min(
+              10000,
+              Math.max(0, parseItalianNumber(v))
+            );
+            hasSettings = true;
+            break;
+          case 'trasferta_italia':
+            parsedSettings.trasferta_italia = Math.min(10000, Math.max(0, parseItalianNumber(v)));
+            hasSettings = true;
+            break;
+          case 'trasferta_europa':
+            parsedSettings.trasferta_europa = Math.min(10000, Math.max(0, parseItalianNumber(v)));
+            hasSettings = true;
+            break;
+          case 'trasferta_extra_ue':
+            parsedSettings.trasferta_extra_ue = Math.min(10000, Math.max(0, parseItalianNumber(v)));
+            hasSettings = true;
+            break;
+          default:
+            break;
+        }
+        return;
+      }
+
+      if (kind === 'obiettivo') {
+        const m = parseInt(String(r[idxMese] || ''), 10);
+        if (m >= 1 && m <= 12) {
+          parsedObiettivi[m - 1] = Math.min(100000, Math.max(0, parseItalianNumber(r[idxValore])));
+          hasObiettivi = true;
+        }
+        return;
+      }
+
+      skippedRows++;
+    });
+
+    if (duplicatesMerged > 0) {
+      warnings.push(
+        `Unificati automaticamente ${duplicatesMerged} giorni duplicati (mantenuta la versione più recente).`
+      );
+    }
+
+    const giorni = Array.from(dedupGiorni.values())
+      .map((x) => x.record)
+      .sort((a, b) => a.data.localeCompare(b.data));
+
+    if (giorni.length === 0 && pagamenti.length === 0 && !hasSettings && !hasObiettivi) {
+      throw new Error('Nessun dato valido trovato nel file di migrazione hTracker.');
+    }
+
+    return {
+      kind: 'migrazione_csv',
+      giorni,
+      pagamenti,
+      settings: hasSettings ? parsedSettings : undefined,
+      obiettivi: hasObiettivi ? parsedObiettivi : undefined,
+      rawRowCount: dataRows.length,
+      duplicatesMerged,
+      skippedRows,
+      warnings,
+      dateRange:
+        giorni.length > 0 ? { min: giorni[0].data, max: giorni[giorni.length - 1].data } : undefined,
+    };
+  }
+
+  // 2B. Detect Pagamenti-only CSV: contains "importo"
   const importoIdx = headers.findIndex((h) => h === 'importo' || h === 'amount');
   if (importoIdx !== -1) {
     const dataIdx = headers.findIndex((h) => h === 'data' || h === 'date');

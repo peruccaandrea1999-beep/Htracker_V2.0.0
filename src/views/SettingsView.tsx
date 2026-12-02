@@ -107,8 +107,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             Migrazione &amp; Backup Dati
           </h2>
           <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-            Importa i file CSV esportati dal vecchio hTracker su Google Sheets (foglio giorni o
-            pagamenti) oppure scarica report PDF/CSV e backup completi JSON.
+            Importa <strong className="text-emerald-300">hTracker_migrazione.csv</strong> dalla
+            vecchia app (giorni, pagamenti, tariffe e obiettivi insieme), un CSV Google Sheets o un
+            backup JSON.
           </p>
         </div>
         <div className="flex flex-col sm:flex-row gap-2.5 shrink-0">

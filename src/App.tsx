@@ -99,7 +99,9 @@ export default function App() {
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importWelcomeMode, setImportWelcomeMode] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(null);
+  const onboardingCheckedUidRef = useRef<string | null>(null);
 
   // Toast & payment confetti
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -122,6 +124,63 @@ export default function App() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  // Automatically offer migration wizard on first opening (or when opened with ?migrate=1 / #migrate)
+  useEffect(() => {
+    if (!authReady || !user || dataLoading) return;
+    if (onboardingCheckedUidRef.current === user.uid) return;
+    onboardingCheckedUidRef.current = user.uid;
+
+    const params = new URLSearchParams(window.location.search);
+    const forcedByUrl =
+      params.get('migrate') === '1' ||
+      params.get('import') === '1' ||
+      window.location.hash.toLowerCase().includes('migrate');
+
+    if (forcedByUrl) {
+      try {
+        window.history.replaceState({}, '', window.location.pathname);
+      } catch {
+        // ignore history errors in sandboxed iframes
+      }
+      setImportWelcomeMode(true);
+      setImportModalOpen(true);
+      return;
+    }
+
+    if (giorni.length === 0 && pagamenti.length === 0) {
+      let alreadyDismissed = false;
+      try {
+        alreadyDismissed = window.localStorage.getItem(`htracker_onboarded_${user.uid}`) === '1';
+      } catch {
+        alreadyDismissed = false;
+      }
+      if (!alreadyDismissed) {
+        setImportWelcomeMode(true);
+        setImportModalOpen(true);
+      }
+    }
+  }, [authReady, user, dataLoading, giorni.length, pagamenti.length]);
+
+  const markOnboardingSeen = useCallback(() => {
+    if (!user) return;
+    try {
+      window.localStorage.setItem(`htracker_onboarded_${user.uid}`, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, [user]);
+
+  const openManualImport = useCallback(() => {
+    setImportWelcomeMode(false);
+    setImportModalOpen(true);
+  }, []);
+
+  const handleCloseImport = useCallback(() => {
+    if (importWelcomeMode) markOnboardingSeen();
+    setImportModalOpen(false);
+    setImportWelcomeMode(false);
+  }, [importWelcomeMode, markOnboardingSeen]);
 
   const triggerConfetti = useCallback(() => {
     const pieces = Array.from({ length: 28 }, (_, i) => ({
@@ -325,13 +384,23 @@ export default function App() {
         parts.push(`${parsed.giorni.length} giorni`);
       }
       if (parsed.pagamenti.length > 0) {
-        await addPagamentiBatch(parsed.pagamenti);
-        parts.push(`${parsed.pagamenti.length} pagamenti`);
+        const addedCount = await addPagamentiBatch(parsed.pagamenti);
+        if (addedCount > 0) {
+          parts.push(`${addedCount} pagamenti`);
+        }
       }
       if (parsed.settings || parsed.obiettivi) {
         await restoreSettingsAndGoals(parsed.settings, parsed.obiettivi);
-        parts.push('impostazioni');
+        if (parsed.settings && parsed.obiettivi) {
+          parts.push('impostazioni e obiettivi');
+        } else if (parsed.settings) {
+          parts.push('impostazioni');
+        } else {
+          parts.push('obiettivi');
+        }
       }
+
+      markOnboardingSeen();
 
       // If imported giorni cover a month, jump Dashboard to the most recent imported month when current month is empty
       if (parsed.dateRange?.max) {
@@ -352,13 +421,27 @@ export default function App() {
         }
       }
 
+      if (parsed.kind === 'migrazione_csv') {
+        triggerConfetti();
+      }
+
       showToast(
         parts.length > 0
           ? `Importati con successo: ${parts.join(', ')}`
-          : 'Importazione completata'
+          : 'Dati già aggiornati nel cloud'
       );
     },
-    [upsertGiorniBatch, addPagamentiBatch, restoreSettingsAndGoals, giorni, curYear, curMonth, showToast]
+    [
+      upsertGiorniBatch,
+      addPagamentiBatch,
+      restoreSettingsAndGoals,
+      markOnboardingSeen,
+      giorni,
+      curYear,
+      curMonth,
+      triggerConfetti,
+      showToast,
+    ]
   );
 
   const handleLogoutAsk = useCallback(() => {
@@ -443,7 +526,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => setImportModalOpen(true)}
+              onClick={openManualImport}
               className="w-full min-h-[40px] flex items-center gap-3 px-3.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.04] transition-colors cursor-pointer"
             >
               <Upload className="h-4 w-4 text-emerald-400 shrink-0" />
@@ -553,7 +636,7 @@ export default function App() {
               onGoAddDate={handleGoAddDate}
               onQuickLogToday={handleQuickLogToday}
               onOpenExport={() => setExportModalOpen(true)}
-              onOpenImport={() => setImportModalOpen(true)}
+              onOpenImport={openManualImport}
             />
           )}
 
@@ -600,7 +683,7 @@ export default function App() {
               pagamentiCount={pagamenti.length}
               onSaveSettings={handleSaveSettings}
               onLogout={handleLogoutAsk}
-              onOpenImport={() => setImportModalOpen(true)}
+              onOpenImport={openManualImport}
               onOpenExport={() => setExportModalOpen(true)}
             />
           )}
@@ -664,7 +747,9 @@ export default function App() {
 
       <ImportModal
         open={importModalOpen}
-        onClose={() => setImportModalOpen(false)}
+        onClose={handleCloseImport}
+        welcomeMode={importWelcomeMode}
+        onSkipWelcome={handleCloseImport}
         onImport={handleImportData}
       />
 
