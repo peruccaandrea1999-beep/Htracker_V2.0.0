@@ -407,26 +407,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Big Total Earnings Card */}
-        <div className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-emerald-600/20 via-[#152420] to-teal-500/10 border border-emerald-500/30 p-5 flex flex-col justify-between">
-          <div>
-            <div className="text-xs font-medium text-blue-300">Guadagni Totali del Mese</div>
-            <div className="font-num text-4xl sm:text-[42px] font-bold tracking-tight text-white mt-2">
-              € {fmtEur(cur.totale)}
-            </div>
-            <div className="mt-2 text-xs text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>
-                Straordinari{' '}
-                <strong className="font-num text-white">€ {fmtEur(cur.ricavi)}</strong>
-              </span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span>
-                Trasferte{' '}
-                <strong className="font-num text-white">€ {fmtEur(cur.trasferta)}</strong>
-              </span>
-            </div>
+        <div className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-emerald-600/20 via-[#a3d1c5] to-teal-500/10 border border-emerald-500/30 p-5 flex flex-col justify-between">
+        <div>
+          <div className="text-xs font-medium text-emerald-300">Guadagni Totali del Mese</div>
+          <div className="font-num text-4xl sm:text-[42px] font-bold tracking-tight text-white mt-2">
+            € {fmtEur(cur.totale)}
           </div>
+          <div className="mt-2 text-xs text-emerald-100/75 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              Straordinari{' '}
+              <strong className="font-num text-emerald-50">€ {fmtEur(cur.ricavi)}</strong>
+            </span>
+            <span aria-hidden="true" className="text-emerald-500/60">
+              ·
+            </span>
+            <span>
+              Trasferte{' '}
+              <strong className="font-num text-emerald-50">€ {fmtEur(cur.trasferta)}</strong>
+            </span>
+          </div>
+        </div>
+
 
           <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between text-xs">
             <span className="text-slate-400">Confronto mese precedente</span>
