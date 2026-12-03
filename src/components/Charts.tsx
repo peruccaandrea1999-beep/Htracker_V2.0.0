@@ -523,7 +523,7 @@ export const DistributionDonutChart: React.FC<DistributionDonutChartProps> = ({
   }, [ordWork, extra, ferieHours, hasData, totalHours]);
 
   return (
-    <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-4 py-1 flex-1 justify-center">
+    <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-4 py-1 flex-1 min-w-0">
       <div className="relative h-[126px] w-[126px] shrink-0">
         <Doughnut data={data} options={options} />
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -534,7 +534,7 @@ export const DistributionDonutChart: React.FC<DistributionDonutChartProps> = ({
         </div>
       </div>
 
-      <div className="w-full flex-1 space-y-2.5">
+      <div className="flex-1 basis-[150px] min-w-0 space-y-2.5">
         {legend.map((item) => {
           const pct = totalHours > 0 ? Math.round((item.val / totalHours) * 100) : 0;
           return (
