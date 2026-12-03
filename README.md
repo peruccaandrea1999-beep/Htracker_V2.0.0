@@ -20,11 +20,10 @@ git remote add origin https://github.com/<TUO-USERNAME>/<NOME-REPO>.git
 git push -u origin main
 ```
 
-### 2. Deploy automatico tramite GitHub Actions
-Al primo push su `main` (o `master`), il workflow `.github/workflows/deploy-pages.yml`:
-1. Configura e attiva automaticamente **GitHub Pages** tramite `actions/configure-pages@v5` (se hai un repository privato o se preferisci impostarlo manualmente, vai su **Settings → Pages → Source: GitHub Actions**).
-2. Rileva automaticamente il percorso base corretto (`/<NOME-REPO>/`, `/` per siti `<username>.github.io` oppure dominio personalizzato), compila l'app PWA e la pubblica online.
-3. Puoi seguire lo stato e ottenere il link finale nella scheda **Actions** del repository:
+### 2. Attiva GitHub Pages (una sola volta)
+1. Nel repository GitHub apri **Settings → Pages**.
+2. Alla voce **Build and deployment → Source** seleziona **GitHub Actions** (passaggio obbligatorio una sola volta, altrimenti il workflow non può pubblicare).
+3. Vai su **Actions → Deploy hTracker to GitHub Pages → Run workflow** (oppure fai un nuovo push su `main` o `master`): da quel momento ogni push compilerà e pubblicherà automaticamente l'app PWA all'indirizzo:
    `https://<TUO-USERNAME>.github.io/<NOME-REPO>/`
 
 ### 3. Autorizza il dominio in Firebase Authentication (Passaggio obbligatorio)
