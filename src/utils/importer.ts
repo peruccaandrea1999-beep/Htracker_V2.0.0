@@ -607,3 +607,83 @@ export function parseImportFileContent(content: string): ParsedImportResult {
     dateRange: { min: giorni[0].data, max: giorni[giorni.length - 1].data },
   };
 }
+
+const MIGRATION_KEY = 'htracker_migrate_payload';
+
+export function hasMigrationPayload(): boolean {
+  try {
+    return !!window.sessionStorage.getItem(MIGRATION_KEY);
+  } catch {
+    return false;
+  }
+}
+
+export function consumeMigrationPayload(): string | null {
+  try {
+    return window.sessionStorage.getItem(MIGRATION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearMigrationPayload() {
+  try {
+    window.sessionStorage.removeItem(MIGRATION_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+// Salva il payload arrivato dal link e pulisce l'URL (da chiamare all'avvio)
+export function captureMigrationHash() {
+  const h = window.location.hash;
+  if (!h.startsWith('#migrate=')) return;
+  try {
+    window.sessionStorage.setItem(MIGRATION_KEY, h.slice(9));
+  } catch {
+    /* ignore */
+  }
+  try {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function decodeMigrationPayload(raw: string): Promise<any> {
+  const zipped = raw.slice(0, 2) === 'z.';
+  let s = raw.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const bin = atob(s);
+  let bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  if (zipped) {
+    const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    bytes = new Uint8Array(await new Response(ds).arrayBuffer());
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+// Converte il payload nel CSV unificato e riusa il parser esistente
+export function migrationPayloadToParsed(obj: any): ParsedImportResult {
+  const q = (v: unknown) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const head =
+    'tipo,id,data,ore_totali,is_sabato,is_trasferta,tariffa_trasferta,is_ferie,note,importo,chiave,valore,mese,created_at';
+  const rows: string[] = [head];
+
+  (obj.g || []).forEach((g: any[]) => {
+    // [data, ore, is_trasferta, tariffa, is_ferie, note]
+    rows.push(['giorno', '', g[0], g[1], '', g[2], g[3], g[4], g[5], '', '', '', '', ''].map(q).join(','));
+  });
+  (obj.p || []).forEach((p: any[]) => {
+    // [data, importo, note]
+    rows.push(['pagamento', '', p[0], '', '', '', '', '', p[2], p[1], '', '', '', ''].map(q).join(','));
+  });
+  Object.keys(obj.s || {}).forEach((k) => {
+    rows.push(['impostazione', '', '', '', '', '', '', '', '', '', k, obj.s[k], '', ''].map(q).join(','));
+  });
+  (obj.o || []).forEach((v: number, i: number) => {
+    rows.push(['obiettivo', '', '', '', '', '', '', '', '', '', '', v, i + 1, ''].map(q).join(','));
+  });
+
+  return parseImportFileContent(rows.join('\n'));
+}
