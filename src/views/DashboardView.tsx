@@ -413,7 +413,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="font-num text-4xl sm:text-[42px] font-bold tracking-tight text-white mt-2">
             € {fmtEur(cur.totale)}
           </div>
-          <div className="mt-2 text-xs text-slate-800 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="mt-2 text-xs text-emerald-200 font-semibold flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>
               Straordinari{' '}
               <strong className="font-num text-emerald-50">€ {fmtEur(cur.ricavi)}</strong>
@@ -430,7 +430,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
 
           <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between text-xs">
-            <span className="text-slate-800">Confronto mese precedente</span>
+            <span className="text-slate-900">Confronto mese precedente</span>
             <span
               className={`font-num font-bold ${
                 diffRicavi >= 0 ? 'text-emerald-400' : 'text-red-400'
