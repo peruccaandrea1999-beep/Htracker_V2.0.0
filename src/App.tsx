@@ -647,7 +647,7 @@ export default function App() {
         </header>
 
         {/* Active View */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-10">
+        <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-10">
           {activeTab === 'dashboard' && (
             <DashboardView
               giorni={giorni}
