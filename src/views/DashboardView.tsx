@@ -407,7 +407,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Big Total Earnings Card */}
-        <div className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-blue-600/20 via-[#151d2e] to-amber-500/10 border border-blue-500/30 p-5 flex flex-col justify-between">
+        <div className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-emerald-600/20 via-[#152420] to-teal-500/10 border border-emerald-500/30 p-5 flex flex-col justify-between">
           <div>
             <div className="text-xs font-medium text-blue-300">Guadagni Totali del Mese</div>
             <div className="font-num text-4xl sm:text-[42px] font-bold tracking-tight text-white mt-2">
