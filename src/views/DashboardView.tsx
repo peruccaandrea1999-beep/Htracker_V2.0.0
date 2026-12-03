@@ -407,55 +407,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Big Total Earnings Card */}
-        <div className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-[#75b3a3] via-[#a3d1c5] to-[#528f80] border border-emerald-300/40 p-5 flex flex-col justify-between shadow-lg">
-          <div>
-            {/* Titolo */}
-            <div className="text-xs font-semibold text-[#152420]/75">
-              Guadagni Totali del Mese
-            </div>
-        
-            {/* Cifra Principale */}
-            <div className="font-num text-4xl sm:text-[42px] font-bold tracking-tight text-[#152420] mt-2">
-              € {fmtEur(cur.totale)}
-            </div>
-        
-            {/* Straordinari e Trasferte */}
-            <div className="mt-2.5 text-xs text-[#152420]/80 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>
-                Straordinari{' '}
-                <strong className="font-num font-bold text-[#152420]">
-                  € {fmtEur(cur.ricavi)}
-                </strong>
-              </span>
-              <span aria-hidden="true" className="text-[#152420]/40 font-bold">
-                ·
-              </span>
-              <span>
-                Trasferte{' '}
-                <strong className="font-num font-bold text-[#152420]">
-                  € {fmtEur(cur.trasferta)}
-                </strong>
-              </span>
-            </div>
+        <div className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-emerald-600/20 via-[#75b3a3] to-teal-500/10 border border-emerald-500/30 p-5 flex flex-col justify-between">
+        <div>
+          <div className="text-xs font-medium text-emerald-300">Guadagni Totali del Mese</div>
+          <div className="font-num text-4xl sm:text-[42px] font-bold tracking-tight text-white mt-2">
+            € {fmtEur(cur.totale)}
           </div>
-        
-          {/* Confronto mese precedente */}
-          <div className="mt-4 pt-3.5 border-t border-[#152420]/15 flex items-center justify-between text-xs">
-            <span className="font-medium text-[#152420]/80">
-              Confronto mese precedente
+          <div className="mt-2 text-xs text-slate-800 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              Straordinari{' '}
+              <strong className="font-num text-emerald-50">€ {fmtEur(cur.ricavi)}</strong>
             </span>
+            <span aria-hidden="true" className="text-emerald-500/60">
+              ·
+            </span>
+            <span>
+              Trasferte{' '}
+              <strong className="font-num text-emerald-50">€ {fmtEur(cur.trasferta)}</strong>
+            </span>
+          </div>
+        </div>
+
+
+          <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between text-xs">
+            <span className="text-slate-800">Confronto mese precedente</span>
             <span
-              className={`font-num font-bold px-2 py-0.5 rounded-md ${
-                diffRicavi >= 0
-                  ? 'text-emerald-950 bg-emerald-950/10'
-                  : 'text-rose-950 bg-rose-950/10'
+              className={`font-num font-bold ${
+                diffRicavi >= 0 ? 'text-emerald-400' : 'text-red-400'
               }`}
             >
               {diffRicavi >= 0 ? '+' : ''}€ {fmtEur(diffRicavi)}
             </span>
           </div>
         </div>
-
+      </div> 
 
       {/* 1-Tap Quick Log for Today (Pain point reduction) */}
       {showQuickTodayBar && (
