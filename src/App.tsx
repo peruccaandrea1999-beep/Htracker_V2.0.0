@@ -36,7 +36,13 @@ import { AddDayView } from './views/AddDayView';
 import { DiaryView } from './views/DiaryView';
 import { AnnualView } from './views/AnnualView';
 import { SettingsView } from './views/SettingsView';
-
+import {
+  hasMigrationPayload,
+  consumeMigrationPayload,
+  clearMigrationPayload,
+  decodeMigrationPayload,
+  migrationPayloadToParsed,
+} from './utils/importer';
 interface ToastState {
   id: number;
   msg: string;
@@ -131,6 +137,7 @@ export default function App() {
     if (onboardingCheckedUidRef.current === user.uid) return;
     onboardingCheckedUidRef.current = user.uid;
 
+    if (hasMigrationPayload()) return;
     const params = new URLSearchParams(window.location.search);
     const forcedByUrl =
       params.get('migrate') === '1' ||
@@ -443,6 +450,26 @@ export default function App() {
       showToast,
     ]
   );
+
+    const autoMigrationRanRef = useRef(false);
+  useEffect(() => {
+    if (!authReady || !user || dataLoading || autoMigrationRanRef.current) return;
+    const raw = consumeMigrationPayload();
+    if (!raw) return;
+    autoMigrationRanRef.current = true;
+
+    (async () => {
+      try {
+        const obj = await decodeMigrationPayload(raw);
+        const parsed = migrationPayloadToParsed(obj);
+        await handleImportData(parsed, () => {});
+        clearMigrationPayload();
+      } catch (e) {
+        console.error(e);
+        showToast('Errore importazione dal vecchio hTracker', true);
+      }
+    })();
+  }, [authReady, user, dataLoading, handleImportData, showToast]);
 
   const handleLogoutAsk = useCallback(() => {
     openConfirm(
