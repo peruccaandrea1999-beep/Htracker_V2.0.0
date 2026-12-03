@@ -903,7 +903,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           />
         </div>
 
-        <div className="lg:col-span-3 rounded-2xl bg-[#151d2e] border border-[#1e2d47] p-5 flex flex-col justify-between">
+       <div className="lg:col-span-3 min-w-0 overflow-hidden rounded-2xl bg-[#151d2e] border border-[#1e2d47] p-5 flex flex-col justify-between">
           <div className="mb-3">
             <h3 className="text-xs font-semibold text-white">Distribuzione ore</h3>
             <p className="text-[11px] text-slate-400">Ripartizione percentuale</p>
